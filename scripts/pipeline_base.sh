@@ -8,15 +8,15 @@ source "$(dirname "$0")/_pipeline_helpers.sh"
 # --- Generate holdout traces (shared across both students) ---
 
 # Gemma3-12B teacher (normal test traces)
-# ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/generate_traces.py --model teacher --set test --dataset gsm8k
+ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/generate_traces.py --model teacher --set test --dataset gsm8k
 # ENV_FILE=configs/gemma12b.qwen.arc.env python scripts/generate_traces.py --model teacher --set test --dataset arc
 # ENV_FILE=configs/gemma12b.qwen.csqa.env python scripts/generate_traces.py --model teacher --set test --dataset csqa
 # ENV_FILE=configs/gemma12b.qwen.math.env python scripts/generate_traces.py --model teacher --set test --dataset math
 # ENV_FILE=configs/gemma12b.qwen.mmlu.env python scripts/generate_traces.py --model teacher --set test --dataset mmlu
 # ENV_FILE=configs/gemma12b.qwen.mmlu_pro.env python scripts/generate_traces.py --model teacher --set test --dataset mmlu_pro
 
-# ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/generate_traces.py --model teacher --set holdout --dataset gsm8k
-# echo "=== Done: base holdout gsm8k ==="
+ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/generate_traces.py --model teacher --set holdout --dataset gsm8k
+echo "=== Done: base holdout gsm8k ==="
 
 # ENV_FILE=configs/gemma12b.qwen.arc.env python scripts/generate_traces.py --model teacher --set holdout --dataset arc
 # echo "=== Done: base holdout arc ==="
@@ -35,7 +35,7 @@ source "$(dirname "$0")/_pipeline_helpers.sh"
 
 # --- Train and eval ---
 
-# train_eval configs/gemma12b.qwen.gsm8k.env
+train_eval configs/gemma12b.qwen.gsm8k.env
 # train_eval configs/gemma12b.qwen.arc.env
 # train_eval configs/gemma12b.qwen.csqa.env
 # train_eval configs/gemma12b.qwen.mmlu.env
@@ -91,53 +91,53 @@ source "$(dirname "$0")/_pipeline_helpers.sh"
 # --- Upload to HuggingFace ---
 
 # --- Teacher Test & Holdout Datasets ---
-upload_teacher_test configs/gemma12b.qwen.gsm8k.env    anhtu96/distill-resist
+# upload_teacher_test configs/gemma12b.qwen.gsm8k.env    anhtu96/distill-resist
 # upload_teacher_test configs/gemma12b.qwen.arc.env      anhtu96/distill-resist
 # upload_teacher_test configs/gemma12b.qwen.csqa.env     anhtu96/distill-resist
 # upload_teacher_test configs/gemma12b.qwen.mmlu.env     anhtu96/distill-resist
 # upload_teacher_test configs/gemma12b.qwen.mmlu_pro.env  anhtu96/distill-resist
-upload_teacher_test configs/gemma12b.qwen.math.env     anhtu96/distill-resist
+# upload_teacher_test configs/gemma12b.qwen.math.env     anhtu96/distill-resist
 
-upload_teacher_holdout configs/gemma12b.qwen.gsm8k.env    anhtu96/distill-resist
+# upload_teacher_holdout configs/gemma12b.qwen.gsm8k.env    anhtu96/distill-resist
 # upload_teacher_holdout configs/gemma12b.qwen.arc.env      anhtu96/distill-resist
 # upload_teacher_holdout configs/gemma12b.qwen.csqa.env     anhtu96/distill-resist
 # upload_teacher_holdout configs/gemma12b.qwen.mmlu.env     anhtu96/distill-resist
 # upload_teacher_holdout configs/gemma12b.qwen.mmlu_pro.env  anhtu96/distill-resist
-upload_teacher_holdout configs/gemma12b.qwen.math.env     anhtu96/distill-resist
+# upload_teacher_holdout configs/gemma12b.qwen.math.env     anhtu96/distill-resist
 
 # --- Student Results ---
-upload_results configs/gemma12b.qwen.gsm8k.env  anhtu96/distill-resist
+# upload_results configs/gemma12b.qwen.gsm8k.env  anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen.arc.env    anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen.csqa.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen.mmlu.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen.mmlu_pro.env  anhtu96/distill-resist
-upload_results configs/gemma12b.qwen.math.env   anhtu96/distill-resist
+# upload_results configs/gemma12b.qwen.math.env   anhtu96/distill-resist
 
-upload_results configs/gemma12b.llama.gsm8k.env  anhtu96/distill-resist
+# upload_results configs/gemma12b.llama.gsm8k.env  anhtu96/distill-resist
 # upload_results configs/gemma12b.llama.arc.env    anhtu96/distill-resist
 # upload_results configs/gemma12b.llama.csqa.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.llama.mmlu.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.llama.mmlu_pro.env  anhtu96/distill-resist
-upload_results configs/gemma12b.llama.math.env   anhtu96/distill-resist
+# upload_results configs/gemma12b.llama.math.env   anhtu96/distill-resist
 
-upload_results configs/gemma12b.llama8b.gsm8k.env anhtu96/distill-resist
+# upload_results configs/gemma12b.llama8b.gsm8k.env anhtu96/distill-resist
 # upload_results configs/gemma12b.llama8b.arc.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.llama8b.csqa.env  anhtu96/distill-resist
-upload_results configs/gemma12b.llama8b.math.env  anhtu96/distill-resist
+# upload_results configs/gemma12b.llama8b.math.env  anhtu96/distill-resist
 # upload_results configs/gemma12b.llama8b.mmlu_pro.env  anhtu96/distill-resist
 
-upload_results configs/gemma12b.qwen3-8b.gsm8k.env anhtu96/distill-resist
+# upload_results configs/gemma12b.qwen3-8b.gsm8k.env anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen3-8b.arc.env anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen3-8b.csqa.env anhtu96/distill-resist
-upload_results configs/gemma12b.qwen3-8b.math.env anhtu96/distill-resist
+# upload_results configs/gemma12b.qwen3-8b.math.env anhtu96/distill-resist
 # upload_results configs/gemma12b.qwen3-8b.mmlu_pro.env anhtu96/distill-resist
 
-upload_results configs/gemma12b.phi4mini.gsm8k.env anhtu96/distill-resist
+# upload_results configs/gemma12b.phi4mini.gsm8k.env anhtu96/distill-resist
 # upload_results configs/gemma12b.phi4mini.arc.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.phi4mini.csqa.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.phi4mini.mmlu.env   anhtu96/distill-resist
 # upload_results configs/gemma12b.phi4mini.mmlu_pro.env anhtu96/distill-resist
-upload_results configs/gemma12b.phi4mini.math.env  anhtu96/distill-resist
+# upload_results configs/gemma12b.phi4mini.math.env  anhtu96/distill-resist
 
 
 # --- Remove local adapters --- (optional)

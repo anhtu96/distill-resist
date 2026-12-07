@@ -6,8 +6,8 @@
 
 # Gemma3-12B teacher
 
-# ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/generate_traces.py --model teacher --set holdout --dataset gsm8k --fresh-style 
-# echo "=== Done: fresh-style holdout gsm8k ==="
+ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/generate_traces.py --model teacher --set holdout --dataset gsm8k --fresh-style 
+echo "=== Done: fresh-style holdout gsm8k ==="
 
 # ENV_FILE=configs/gemma12b.qwen.arc.env python scripts/generate_traces.py --model teacher --set holdout --dataset arc --fresh-style 
 # echo "=== Done: fresh-style holdout arc ==="
@@ -21,29 +21,29 @@
 # ENV_FILE=configs/gemma12b.qwen.math.env python scripts/generate_traces.py --model teacher --set holdout --dataset math --fresh-style 
 # echo "=== Done: fresh-style holdout math ==="
 
+ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/train_caa_vectors.py \
+    --datasets gsm8k \
+    --backend vllm \
+    --data-source fresh \
+    --all-layers \
+    --max-length 4096 \
+    --output-dir models/steering_vectors_caa_vllm \
+    --no-compliance-filter \
+    --overwrite
+    # --accuracy-filter
+echo "=== Done: CAA vectors ==="
+
 # ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/train_caa_vectors.py \
 #     --datasets gsm8k arc csqa math \
-#     --backend vllm \
+#     --backend hf \
 #     --data-source fresh \
 #     --all-layers \
 #     --max-length 4096 \
-#     --output-dir models/steering_vectors_caa_vllm \
+#     --output-dir models/steering_vectors_caa_hf \
 #     --no-compliance-filter \
 #     --overwrite \
 #     # --accuracy-filter
 # echo "=== Done: CAA vectors ==="
-
-ENV_FILE=configs/gemma12b.qwen.gsm8k.env python scripts/train_caa_vectors.py \
-    --datasets gsm8k arc csqa math \
-    --backend hf \
-    --data-source fresh \
-    --all-layers \
-    --max-length 4096 \
-    --output-dir models/steering_vectors_caa_hf \
-    --no-compliance-filter \
-    --overwrite \
-    # --accuracy-filter
-echo "=== Done: CAA vectors ==="
 
 # hf upload anhtu96/distill-resist \
 #     models/steering_vectors_caa_vllm/steering_vectors_gemma-3-12b-it.pt \
