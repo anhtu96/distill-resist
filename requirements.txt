@@ -200,7 +200,6 @@ opentelemetry-sdk==1.40.0
 opentelemetry-semantic-conventions==0.61b0
 opentelemetry-semantic-conventions-ai==0.5.0
 orjson==3.11.7
-outlines==0.1.11
 outlines_core==0.2.11
 packaging==26.0
 pandas==3.0.1
@@ -330,7 +329,6 @@ websocket-client==1.9.0
 websockets==16.0
 wheel==0.46.3
 widgetsnbextension==4.0.15
-xformers==0.0.28.post3
 xgboost==3.2.0
 xgrammar==0.1.32
 xxhash==3.6.0

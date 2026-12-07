@@ -16,10 +16,13 @@ source .venv/bin/activate
 
 # Install PyTorch (cu129) and build tools first so flash-attn can build with --no-build-isolation
 uv pip install torch==2.10.0+cu129 packaging==26.0 ninja==1.13.0 setuptools==80.10.2 wheel==0.46.3 \
-    --extra-index-url https://download.pytorch.org/whl/cu129
+    --extra-index-url https://download.pytorch.org/whl/cu129 \
+    --index-strategy unsafe-best-match
 
 # Cap MAX_JOBS to avoid the flash-attn C++ build spawning too many threads and hanging/OOMing
-MAX_JOBS=4 uv pip install -r requirements.txt --no-build-isolation
+# (Note: building flash-attn from source may take 20–40 minutes if no prebuilt wheel matches)
+MAX_JOBS=4 uv pip install --no-deps -r requirements.txt --no-build-isolation \
+    --index-strategy unsafe-best-match
 
 # Install this package in editable mode without altering pinned dependency versions
 uv pip install --no-deps -e .
@@ -33,8 +36,10 @@ conda create -n llm python=3.12 -y
 conda activate llm
 
 uv pip install torch==2.10.0+cu129 packaging==26.0 ninja==1.13.0 setuptools==80.10.2 wheel==0.46.3 \
-    --extra-index-url https://download.pytorch.org/whl/cu129
-MAX_JOBS=4 uv pip install -r requirements.txt --no-build-isolation
+    --extra-index-url https://download.pytorch.org/whl/cu129 \
+    --index-strategy unsafe-best-match
+MAX_JOBS=4 uv pip install --no-deps -r requirements.txt --no-build-isolation \
+    --index-strategy unsafe-best-match
 uv pip install --no-deps -e .
 ```
 
