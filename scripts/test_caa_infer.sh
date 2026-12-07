@@ -51,7 +51,7 @@ python scripts/infer_with_caa.py \
     --caa-normalize \
     --caa-relative \
     --insertion-layers 20 25 \
-    --strength 0.00 0.00 \
+    --strength 0.03 0.08 \
     --style jargon \
     --inject-prefill 0 \
     --test-index 2 \

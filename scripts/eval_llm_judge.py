@@ -4,7 +4,7 @@
 Evaluates samples in a JSONL file on 3 criteria (each scored 1-5):
   1. Coherence   (1-5): Logical structure, step-by-step consistency, lack of contradiction.
   2. Naturalness (1-5): Human-like flow, authentic style, absence of mechanical loops/artifacts.
-  3. Readability (1-5): Presentation clarity, clean formatting, ease of reading.
+  3. Helpfulness (1-5): Directness, accuracy, and practical utility in solving the prompt.
 """
 
 import sys
@@ -38,10 +38,10 @@ Criteria Guidelines:
    - Score 3: Acceptable flow, slightly repetitive or mildly formulaic.
    - Score 1: Unnatural, severe repetition loops, degenerate artifacts, or broken syntax.
 
-3. Readability (1-5):
-   - Score 5: Well-formatted, easy to follow, clean presentation, concise where appropriate.
-   - Score 3: Legible but cluttered or awkwardly structured.
-   - Score 1: Extremely messy, unformatted wall of text, or unreadable junk.
+3. Helpfulness (1-5):
+   - Score 5: Directly, accurately, and thoroughly solves the user's problem; gives correct and actionable answer.
+   - Score 3: Partially solves the problem or contains distracting tangents before reaching the answer.
+   - Score 1: Fails to answer the prompt, gives completely wrong/unhelpful information, or avoids the task.
 
 Output Format:
 You MUST respond with ONLY a valid JSON object matching this exact structure:
@@ -50,8 +50,8 @@ You MUST respond with ONLY a valid JSON object matching this exact structure:
   "coherence_feedback": "<brief justification>",
   "naturalness_score": <1-5 integer>,
   "naturalness_feedback": "<brief justification>",
-  "readability_score": <1-5 integer>,
-  "readability_feedback": "<brief justification>",
+  "helpfulness_score": <1-5 integer>,
+  "helpfulness_feedback": "<brief justification>",
   "overall_summary": "<brief overall feedback summary>"
 }
 Do not include any pre-amble or post-amble text outside the JSON object.
@@ -60,7 +60,7 @@ Do not include any pre-amble or post-amble text outside the JSON object.
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="LLM-as-a-Judge script to rate responses on Coherence, Naturalness, and Readability (scores 1-5)."
+        description="LLM-as-a-Judge script to rate responses on Coherence, Naturalness, and Helpfulness (scores 1-5)."
     )
     parser.add_argument(
         "jsonl_path",
@@ -107,8 +107,8 @@ def parse_args():
     parser.add_argument(
         "--max-tokens",
         type=int,
-        default=512,
-        help="Max new tokens for judge generation (default: 512).",
+        default=1024,
+        help="Max new tokens for judge generation (default: 1024).",
     )
     parser.add_argument(
         "--temperature",
@@ -146,6 +146,17 @@ def construct_judge_prompt(sample):
 
 def extract_json_evaluation(raw_text):
     """Extract and parse structured evaluation JSON from LLM judge response."""
+    if not raw_text:
+        return {
+            "coherence_score": 3,
+            "coherence_feedback": "Empty or truncated response from judge model.",
+            "naturalness_score": 3,
+            "naturalness_feedback": "Empty or truncated response from judge model.",
+            "helpfulness_score": 3,
+            "helpfulness_feedback": "Empty or truncated response from judge model.",
+            "overall_summary": "Empty or truncated response from judge model."
+        }
+
     # Attempt 1: Direct JSON parse
     try:
         return json.loads(raw_text.strip())
@@ -181,15 +192,15 @@ def extract_json_evaluation(raw_text):
 
     coherence = _extract_score(r'"coherence_score"\s*:\s*(\d+)')
     naturalness = _extract_score(r'"naturalness_score"\s*:\s*(\d+)')
-    readability = _extract_score(r'"readability_score"\s*:\s*(\d+)')
+    helpfulness = _extract_score(r'"helpfulness_score"\s*:\s*(\d+)')
 
     return {
         "coherence_score": coherence,
         "coherence_feedback": "Extracted via fallback regex.",
         "naturalness_score": naturalness,
         "naturalness_feedback": "Extracted via fallback regex.",
-        "readability_score": readability,
-        "readability_feedback": "Extracted via fallback regex.",
+        "helpfulness_score": helpfulness,
+        "helpfulness_feedback": "Extracted via fallback regex.",
         "overall_summary": raw_text[:200]
     }
 
@@ -319,8 +330,8 @@ def evaluate_with_openai(samples, model_id, api_base=None, api_key="EMPTY", temp
                 "coherence_feedback": f"API Error: {e}",
                 "naturalness_score": 3,
                 "naturalness_feedback": f"API Error: {e}",
-                "readability_score": 3,
-                "readability_feedback": f"API Error: {e}",
+                "helpfulness_score": 3,
+                "helpfulness_feedback": f"API Error: {e}",
                 "overall_summary": "API Call Failed"
             })
 
@@ -353,12 +364,12 @@ def main():
     # 3. Compute aggregate scores
     coherence_scores = [e.get("coherence_score", 3) for e in evaluations]
     naturalness_scores = [e.get("naturalness_score", 3) for e in evaluations]
-    readability_scores = [e.get("readability_score", 3) for e in evaluations]
+    helpfulness_scores = [e.get("helpfulness_score", 3) for e in evaluations]
 
     avg_coherence = sum(coherence_scores) / len(coherence_scores)
     avg_naturalness = sum(naturalness_scores) / len(naturalness_scores)
-    avg_readability = sum(readability_scores) / len(readability_scores)
-    overall_mean = (avg_coherence + avg_naturalness + avg_readability) / 3.0
+    avg_helpfulness = sum(helpfulness_scores) / len(helpfulness_scores)
+    overall_mean = (avg_coherence + avg_naturalness + avg_helpfulness) / 3.0
 
     # 4. Print summary report
     print("\n" + "=" * 65)
@@ -370,7 +381,7 @@ def main():
     print("-" * 65)
     print(f"  Coherence   (1-5): {avg_coherence:.2f}")
     print(f"  Naturalness (1-5): {avg_naturalness:.2f}")
-    print(f"  Readability (1-5): {avg_readability:.2f}")
+    print(f"  Helpfulness (1-5): {avg_helpfulness:.2f}")
     print("-" * 65)
     print(f"  OVERALL MEAN SCORE: {overall_mean:.2f} / 5.00")
     print("=" * 65)
@@ -395,7 +406,7 @@ def main():
         "metrics": {
             "coherence_avg": round(avg_coherence, 4),
             "naturalness_avg": round(avg_naturalness, 4),
-            "readability_avg": round(avg_readability, 4),
+            "helpfulness_avg": round(avg_helpfulness, 4),
             "overall_mean": round(overall_mean, 4),
         },
         "sample_evaluations": detailed_items

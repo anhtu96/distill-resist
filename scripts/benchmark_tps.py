@@ -1573,7 +1573,7 @@ def parse_args() -> argparse.Namespace:
         "--doge-model",
         type=str,
         default=None,
-        help="DOGe fine-tuned checkpoint path/ID (default: auto-detected from other_works/DOGe/outputs/gemma12b-doge-coef{doge_coef})",
+        help="DOGe fine-tuned checkpoint path/ID (default: auto-detected from other_works/DOGe/outputs/gemma12b-doge-{dataset}-coef{doge_coef})",
     )
     parser.add_argument(
         "--doge-coef",
@@ -1726,9 +1726,13 @@ def parse_args() -> argparse.Namespace:
 
     # Smart auto-detection of default checkpoints from scripts/pipeline_*.sh
     if args.doge_model is None:
-        candidate_doge = f"other_works/DOGe/outputs/gemma12b-doge-coef{args.doge_coef}"
-        if os.path.exists(candidate_doge):
-            args.doge_model = candidate_doge
+        for candidate_doge in (
+            f"other_works/DOGe/outputs/gemma12b-doge-{args.dataset}-coef{args.doge_coef}",
+            f"other_works/DOGe/outputs/gemma12b-doge-coef{args.doge_coef}",
+        ):
+            if os.path.exists(candidate_doge):
+                args.doge_model = candidate_doge
+                break
 
     clean_name = args.model.split("/")[-1]
     backend_caa_dir = f"models/steering_vectors_caa_{args.backend}"

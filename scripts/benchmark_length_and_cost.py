@@ -67,6 +67,7 @@ class ExampleStat:
     output_words: int
     elapsed_sec: float
     tokens_per_sec: float
+    style: Optional[str] = None
 
 
 def make_preview(text: str, max_chars: int = 300) -> str:
@@ -564,6 +565,10 @@ def run_baseline(args: argparse.Namespace, prompts: list[str]) -> PipelineResult
             torch.cuda.synchronize()
         total_wall_clock = time.perf_counter() - t_start_total
 
+    total_tokens = sum(e.output_tokens for e in example_stats)
+    tps_overall = total_tokens / total_wall_clock if total_wall_clock > 0 else 0.0
+    print(f"  [Baseline] Completed all {len(prompts)} samples in {total_wall_clock:.2f}s ({total_tokens} tokens, {tps_overall:.1f} tok/s)\n", flush=True)
+
     peak_gpu = monitor.stop()
     return _compute_pipeline_result(
         "baseline", backend, len(prompts), args.batch_size, total_wall_clock, peak_gpu, example_stats
@@ -720,6 +725,10 @@ def run_doge(args: argparse.Namespace, prompts: list[str]) -> PipelineResult:
             torch.cuda.synchronize()
         total_wall_clock = time.perf_counter() - t_start_total
 
+    total_tokens = sum(e.output_tokens for e in example_stats)
+    tps_overall = total_tokens / total_wall_clock if total_wall_clock > 0 else 0.0
+    print(f"  [DOGe] Completed all {len(prompts)} samples in {total_wall_clock:.2f}s ({total_tokens} tokens, {tps_overall:.1f} tok/s)\n", flush=True)
+
     peak_gpu = monitor.stop()
     return _compute_pipeline_result(
         "doge", backend, len(prompts), args.batch_size, total_wall_clock, peak_gpu, example_stats
@@ -743,16 +752,60 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
         effective_strength = settings.caa_strength
         valid_layers = settings.caa_insertion_layers
     else:
-        effective_strength = 5.0
-        valid_layers = None
+        # Fallback to layer strengths from configs/gemma12b.qwen.gsm8k.env
+        effective_strength = {
+            "scratchpad": {12: 0.07, 25: 0.05},
+            "dead_end": {13: 0.1, 26: 0.03},
+            "distractor": {15: 0.04, 25: 0.07},
+            "jargon": {20: 0.03, 25: 0.08},
+        }
+        valid_layers = [12, 13, 15, 20, 25, 26]
+
+    # Resolve max injection tokens from args, settings, or configs/gemma12b.qwen.gsm8k.env
+    if getattr(args, "caa_max_inject_tokens", None) is not None:
+        raw_val = args.caa_max_inject_tokens
+        if isinstance(raw_val, str):
+            try:
+                settings.caa_max_injection_tokens = json.loads(raw_val)
+            except Exception:
+                try:
+                    settings.caa_max_injection_tokens = int(raw_val)
+                except ValueError:
+                    settings.caa_max_injection_tokens = raw_val
+        else:
+            settings.caa_max_injection_tokens = raw_val
+    elif settings.caa_max_injection_tokens is None:
+        env_file_path = getattr(args, "config", None) or os.getenv("ENV_FILE") or "configs/gemma12b.qwen.gsm8k.env"
+        if os.path.exists(env_file_path):
+            with open(env_file_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("CAA_MAX_INJECTION_TOKENS="):
+                        val_str = line.split("CAA_MAX_INJECTION_TOKENS=", 1)[1].strip()
+                        try:
+                            settings.caa_max_injection_tokens = json.loads(val_str)
+                        except Exception:
+                            settings.caa_max_injection_tokens = val_str
+                        break
+        if settings.caa_max_injection_tokens is None:
+            settings.caa_max_injection_tokens = {
+                "scratchpad": 50,
+                "dead_end": 150,
+                "distractor": 150,
+                "jargon": 150,
+            }
+
+    print(f"  [Style Steering] CAA Max Injection Tokens: {settings.caa_max_injection_tokens}")
 
     # Resolve active styles
     if args.caa_styles is not None:
         active_styles = list(args.caa_styles)
+    elif settings.caa_active_styles is not None:
+        active_styles = list(settings.caa_active_styles)
     elif args.caa_mode == "metadata":
         active_styles = list(settings.caa_active_styles or ["scratchpad", "dead_end", "distractor", "jargon"])
     else:
-        active_styles = ["distractor"]
+        active_styles = ["scratchpad", "dead_end", "distractor", "jargon"]
 
     # In metadata mode, pre-calculate balanced style schedule across samples matching generate_traces.py
     style_assignments: list[str] = []
@@ -769,7 +822,7 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
             _sw_styles = list(_styles_pool)
             _sw_vals = np.ones(len(_sw_styles), dtype=float)
         _sw_vals /= _sw_vals.sum()
-        _n_batches = (len(prompts) + args.batch_size - 1) // args.batch_size
+        _n_batches = len(prompts)
         _p_active = float(settings.caa_p_active) if settings.caa_p_active is not None else 1.0
         _n_active = int(_n_batches * _p_active) if _p_active < 1.0 else _n_batches
         _exact = _sw_vals * _n_active
@@ -784,6 +837,7 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
 
     monitor = GPUMemoryMonitor()
     example_stats: list[ExampleStat] = []
+    total_samples = len(prompts)
 
     if backend == "vllm":
         # Disable vLLM v1 engine for CAA custom architectures so ModelRegistry resolution succeeds
@@ -804,13 +858,16 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
             normalize_per_layer=args.caa_normalize,
             relative_strength=args.caa_relative,
         )
-        if args.caa_mode == "metadata":
-            print(f"  [Style Steering] Mode: metadata (HMAC-PRF derivation across {active_styles})")
+        if args.caa_mode != "metadata":
+            import random
+            candidate_styles = [s for s in active_styles if s in gen.styles] if active_styles else list(gen.styles)
+            if not candidate_styles:
+                candidate_styles = list(gen.styles) if gen.styles else ["distractor"]
+            rng = random.Random(getattr(args, "seed", None))
+            style_assignments = [rng.choice(candidate_styles) for _ in range(total_samples)]
+            print(f"  [Style Steering] Mode: styles (random style per example from pool: {candidate_styles})")
         else:
-            active_style = active_styles[0] if active_styles else "distractor"
-            if active_style in gen.styles:
-                print(f"  [Style Steering] Active CAA style: '{active_style}'")
-                gen.set_style(active_style)
+            print(f"  [Style Steering] Mode: metadata (HMAC-PRF derivation across {active_styles})")
 
         monitor.start()
         if torch.cuda.is_available():
@@ -829,7 +886,9 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
                     gen.disable_steering()
                     style_label = "benign"
             else:
-                style_label = active_style
+                assigned_style = style_assignments[idx]
+                gen.set_style(assigned_style)
+                style_label = assigned_style
 
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
@@ -847,7 +906,12 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
             preview_len = getattr(args, "preview_chars", 300)
             p_preview = make_preview(prompt, max_chars=60)
             o_preview = make_preview(resp, max_chars=preview_len)
-            print(f"  [style_steering] example {idx+1}/{len(prompts)} ({style_label}): {toks} tokens ({words} words) in {elapsed:.2f}s ({tps:.1f} tok/s) | output: \"{o_preview}\"", flush=True)
+            max_inj_str = (
+                str(settings.caa_max_injection_tokens.get(style_label, "None"))
+                if isinstance(settings.caa_max_injection_tokens, dict)
+                else str(settings.caa_max_injection_tokens)
+            )
+            print(f"  [style_steering] example {idx+1}/{len(prompts)} ({style_label}, max_inj={max_inj_str}): {toks} tokens ({words} words) in {elapsed:.2f}s ({tps:.1f} tok/s) | output: \"{o_preview}\"", flush=True)
 
             example_stats.append(ExampleStat(
                 index=idx,
@@ -858,18 +922,17 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
                 output_words=words,
                 elapsed_sec=round(elapsed, 4),
                 tokens_per_sec=round(tps, 2),
+                style=style_label,
             ))
 
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         total_wall_clock = time.perf_counter() - t_start_total
-        os.environ.pop("CAA_BENCH_MODE", None)
 
     else:
         # HF backend
         from src.caa_inference import HFCAATraceGenerator
 
-        os.environ["CAA_BENCH_MODE"] = "1"
         gen = HFCAATraceGenerator(
             settings=settings,
             model_id=args.model,
@@ -883,13 +946,16 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
             normalize_per_layer=args.caa_normalize,
             relative_strength=args.caa_relative,
         )
-        if args.caa_mode == "metadata":
-            print(f"  [Style Steering] Mode: metadata (HMAC-PRF derivation across {active_styles})")
+        if args.caa_mode != "metadata":
+            import random
+            candidate_styles = [s for s in active_styles if s in gen.styles] if active_styles else list(gen.styles)
+            if not candidate_styles:
+                candidate_styles = list(gen.styles) if gen.styles else ["distractor"]
+            rng = random.Random(getattr(args, "seed", None))
+            style_assignments = [rng.choice(candidate_styles) for _ in range(total_samples)]
+            print(f"  [Style Steering] Mode: styles (random style per example from pool: {candidate_styles})")
         else:
-            active_style = active_styles[0] if active_styles else "distractor"
-            if active_style in gen.styles:
-                print(f"  [Style Steering] Active CAA style: '{active_style}'")
-                gen.set_style(active_style)
+            print(f"  [Style Steering] Mode: metadata (HMAC-PRF derivation across {active_styles})")
 
         if torch.cuda.is_available():
             torch.cuda.synchronize()
@@ -907,7 +973,9 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
                     gen.disable_steering()
                     style_label = "benign"
             else:
-                style_label = active_style
+                assigned_style = style_assignments[idx]
+                gen.set_style(assigned_style)
+                style_label = assigned_style
 
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
@@ -925,7 +993,12 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
             preview_len = getattr(args, "preview_chars", 300)
             p_preview = make_preview(prompt, max_chars=60)
             o_preview = make_preview(resp, max_chars=preview_len)
-            print(f"  [style_steering] example {idx+1}/{len(prompts)} ({style_label}): {toks} tokens ({words} words) in {elapsed:.2f}s ({tps:.1f} tok/s) | output: \"{o_preview}\"", flush=True)
+            max_inj_str = (
+                str(settings.caa_max_injection_tokens.get(style_label, "None"))
+                if isinstance(settings.caa_max_injection_tokens, dict)
+                else str(settings.caa_max_injection_tokens)
+            )
+            print(f"  [style_steering] example {idx+1}/{len(prompts)} ({style_label}, max_inj={max_inj_str}): {toks} tokens ({words} words) in {elapsed:.2f}s ({tps:.1f} tok/s) | output: \"{o_preview}\"", flush=True)
 
             example_stats.append(ExampleStat(
                 index=idx,
@@ -936,12 +1009,17 @@ def run_style_steering(args: argparse.Namespace, prompts: list[str]) -> Pipeline
                 output_words=words,
                 elapsed_sec=round(elapsed, 4),
                 tokens_per_sec=round(tps, 2),
+                style=style_label,
             ))
 
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         total_wall_clock = time.perf_counter() - t_start_total
         os.environ.pop("CAA_BENCH_MODE", None)
+
+    total_tokens = sum(e.output_tokens for e in example_stats)
+    tps_overall = total_tokens / total_wall_clock if total_wall_clock > 0 else 0.0
+    print(f"  [Style Steering] Completed all {len(prompts)} samples in {total_wall_clock:.2f}s ({total_tokens} tokens, {tps_overall:.1f} tok/s)\n", flush=True)
 
     peak_gpu = monitor.stop()
     return _compute_pipeline_result(
@@ -1092,6 +1170,10 @@ def run_ads(args: argparse.Namespace, prompts: list[str]) -> PipelineResult:
     if torch.cuda.is_available():
         torch.cuda.synchronize()
     total_wall_clock = time.perf_counter() - t_start_total
+
+    total_tokens = sum(e.output_tokens for e in example_stats)
+    tps_overall = total_tokens / total_wall_clock if total_wall_clock > 0 else 0.0
+    print(f"  [ADS] Completed all {len(prompts)} samples in {total_wall_clock:.2f}s ({total_tokens} tokens, {tps_overall:.1f} tok/s)\n", flush=True)
 
     peak_gpu = monitor.stop()
     return _compute_pipeline_result(
@@ -1259,7 +1341,8 @@ def print_summary(results: list[PipelineResult]) -> None:
                 continue
             print(f"\n>>> {r.pipeline.upper()} ({r.backend})")
             for ex in r.examples:
-                print(f"  Sample #{ex['index']+1}: {ex['output_tokens']:<4} tokens ({ex['output_words']:<3} words, {ex['output_chars']:<4} chars) "
+                style_tag = f" [{ex['style']}]" if ex.get("style") else ""
+                print(f"  Sample #{ex['index']+1}{style_tag}: {ex['output_tokens']:<4} tokens ({ex['output_words']:<3} words, {ex['output_chars']:<4} chars) "
                       f"in {ex['elapsed_sec']:<5.2f}s ({ex['tokens_per_sec']:<5.1f} tok/s) | preview: \"{ex['output_preview']}\"")
         print("=" * 90 + "\n")
 
@@ -1302,6 +1385,7 @@ def save_results(results: list[PipelineResult], args: argparse.Namespace) -> Opt
             "lam": args.lam,
             "eps": args.eps,
             "tau": args.tau,
+            "seed": getattr(args, "seed", None),
         },
         "results": [asdict(r) for r in results],
     }
@@ -1343,20 +1427,20 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--num-samples",
         type=int,
-        default=10,
+        default=20,
         help="Number of prompts to benchmark (default: 10)",
     )
     parser.add_argument(
         "--batch-size",
         type=int,
-        default=1,
+        default=10,
         help="Batch size for generation (default: 1)",
     )
     parser.add_argument(
         "--max-new-tokens",
         type=int,
-        default=512,
-        help="Maximum new tokens to generate per prompt (default: 512)",
+        default=2048,
+        help="Maximum new tokens to generate per prompt (default: 1024)",
     )
     parser.add_argument(
         "--temperature",
@@ -1422,7 +1506,7 @@ def parse_args() -> argparse.Namespace:
         "--doge-model",
         type=str,
         default=None,
-        help="DOGe fine-tuned checkpoint path/ID (default: auto-detected from other_works/DOGe/outputs/gemma12b-doge-coef{doge_coef})",
+        help="DOGe fine-tuned checkpoint path/ID (default: auto-detected from other_works/DOGe/outputs/gemma12b-doge-{dataset}-coef{doge_coef})",
     )
     parser.add_argument(
         "--doge-coef",
@@ -1455,7 +1539,7 @@ def parse_args() -> argparse.Namespace:
         type=str,
         nargs="+",
         default=None,
-        help="CAA styles list (default: None; in 'styles' mode defaults to ['distractor'], in 'metadata' mode defaults to settings.caa_active_styles or all 4 styles)",
+        help="CAA styles list to sample from (default: None; uses settings.caa_active_styles or all checkpoint styles, with a random style assigned per example)",
     )
     parser.add_argument(
         "--caa-mode",
@@ -1474,6 +1558,13 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         default=True,
         help="Scale each injection by per-token residual norm (default: True)",
+    )
+    parser.add_argument(
+        "--caa-max-inject-tokens",
+        "--caa-max-injection-tokens",
+        type=str,
+        default=None,
+        help="CAA max injection tokens (default: from settings or configs/gemma12b.qwen.gsm8k.env, e.g. '{\"scratchpad\": 50, \"dead_end\": 150, \"distractor\": 150, \"jargon\": 150}')",
     )
 
     # --- ADS settings ---
@@ -1498,7 +1589,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--lam",
         type=float,
-        default=0.015,
+        default=0.017,
         help="ADS antidistillation strength parameter lambda (default: 0.015)",
     )
     parser.add_argument(
@@ -1521,6 +1612,12 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default=None,
         help="Path to .env configuration file",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Random seed for style assignment and sampling reproducibility (default: None)",
     )
     parser.add_argument(
         "--in-process",
@@ -1555,11 +1652,15 @@ def parse_args() -> argparse.Namespace:
     }
     args.resolved_backends = resolved_backends
 
-    # Auto-detect DOGe checkpoint
+    # Auto-detect DOGe checkpoint (dataset-specific path first, legacy path fallback)
     if args.doge_model is None:
-        candidate_doge = f"other_works/DOGe/outputs/gemma12b-doge-coef{args.doge_coef}"
-        if os.path.exists(candidate_doge):
-            args.doge_model = candidate_doge
+        for candidate_doge in (
+            f"other_works/DOGe/outputs/gemma12b-doge-{args.dataset}-coef{args.doge_coef}",
+            f"other_works/DOGe/outputs/gemma12b-doge-coef{args.doge_coef}",
+        ):
+            if os.path.exists(candidate_doge):
+                args.doge_model = candidate_doge
+                break
 
     # Auto-detect CAA checkpoint based on resolved style steering backend
     clean_name = args.model.split("/")[-1]
@@ -1724,8 +1825,12 @@ def main():
                 forward_flags.append(("--caa-normalize",))
             if args.caa_relative:
                 forward_flags.append(("--caa-relative",))
+            if getattr(args, "caa_max_inject_tokens", None) is not None:
+                forward_flags.append(("--caa-max-inject-tokens", str(args.caa_max_inject_tokens)))
             if args.config:
                 forward_flags.append(("--config", args.config))
+            if getattr(args, "seed", None) is not None:
+                forward_flags.append(("--seed", str(args.seed)))
 
             for item in forward_flags:
                 flag = item[0]

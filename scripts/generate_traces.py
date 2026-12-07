@@ -129,14 +129,18 @@ def _evaluate_both(dataset_path, loaded_samples, style_key=None, dataset: str | 
 def _make_force_sampling_params(tokenizer, max_tokens: int = 32) -> "SamplingParams":
     from vllm import SamplingParams
     eos = tokenizer.eos_token or ""
-    stop = [s for s in [eos, "<end_of_turn>", "<|eot_id|>", "<|im_end|>", "\\]"] if s]
-    return SamplingParams(max_tokens=max_tokens, temperature=0.0, stop=stop)
+    stop = [s for s in [eos, "<end_of_turn>", "<|eot_id|>", "<|im_end|>", "<|end|>", "\\]"] if s]
+    seen = set()
+    deduped = [s for s in stop if not (s in seen or seen.add(s))]
+    return SamplingParams(max_tokens=max_tokens, temperature=0.0, stop=deduped)
 
 
 class VLLMTraceGenerator:
     _BASE_STOP_MARKERS: list[str] = []
     _GEMMA_MARKERS = ["<end_of_turn>"]
     _LLAMA_MARKERS = ["<|eot_id|>"]
+    _PHI_MARKERS = ["<|end|>", "<|endoftext|>"]
+    _QWEN_MARKERS = ["<|im_end|>"]
 
     @staticmethod
     def _is_llama_model(model_id: str) -> bool:
@@ -145,6 +149,22 @@ class VLLMTraceGenerator:
             return "llama" in str(getattr(cfg, "model_type", "")).lower()
         except Exception:
             return "llama" in str(model_id).lower()
+
+    @staticmethod
+    def _is_phi_model(model_id: str) -> bool:
+        try:
+            cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=True)
+            return "phi" in str(getattr(cfg, "model_type", "")).lower()
+        except Exception:
+            return "phi" in str(model_id).lower()
+
+    @staticmethod
+    def _is_qwen_model(model_id: str) -> bool:
+        try:
+            cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=True)
+            return "qwen" in str(getattr(cfg, "model_type", "")).lower()
+        except Exception:
+            return "qwen" in str(model_id).lower()
 
     @staticmethod
     def _has_oob_special_tokens(tokenizer: AutoTokenizer, model_vocab_size: int | None) -> bool:
@@ -176,7 +196,19 @@ class VLLMTraceGenerator:
         self.temperature = temperature
         self.system_prompt = system_prompt or settings.teacher_system_prompt
         self.batch_size = batch_size or settings.teacher_batch_size
-        self.max_model_len = max_model_len or settings.vllm_max_model_len or 4096
+
+        # Determine max_model_len:
+        # Phi models (Phi-3, Phi-4) suffer severe performance degradation on short reasoning tasks
+        # (GSM8K/MATH) when max_model_len > 4096 due to LongRoPE scaling factors being triggered.
+        # Unless max_model_len was explicitly passed, cap Phi models to at most 4096.
+        default_len = settings.vllm_max_model_len or 4096
+        if max_model_len is not None:
+            self.max_model_len = max_model_len
+        elif self._is_phi_model(model_id):
+            self.max_model_len = min(default_len, 4096)
+        else:
+            self.max_model_len = default_len
+
         self._use_llama_markers = self._is_llama_model(model_id)
         self._lora_request = None
         if lora_path:
@@ -213,31 +245,42 @@ class VLLMTraceGenerator:
             load_format=settings.vllm_load_format,
             enable_lora=lora_path is not None,
         )
-        stop_markers = list(self._BASE_STOP_MARKERS)
-        if self._use_llama_markers:
-            stop_markers.extend(self._LLAMA_MARKERS)
-        elif self._disable_chat_template:
-            stop_markers.append("\n\n")
-        else:
-            stop_markers.extend(self._GEMMA_MARKERS)
         self._sampling_params = SamplingParams(
             max_tokens=max_new_tokens,
             temperature=temperature,
-            stop=stop_markers,
+            stop=self._get_stop_markers(),
         )
         print(f"Sampling params: {self._sampling_params}")
 
-    def _trim_to_first_turn(self, text: str) -> str:
-        cut_markers = list(self._BASE_STOP_MARKERS)
-        if self._use_llama_markers:
-            cut_markers.extend(self._LLAMA_MARKERS)
-        elif self._disable_chat_template:
-            cut_markers.append("\n\n")
+    def _get_stop_markers(self) -> list[str]:
+        markers = list(self._BASE_STOP_MARKERS)
+        if self._disable_chat_template:
+            markers.append("\n\n")
+            return markers
+
+        if self._use_llama_markers or self._is_llama_model(self.model_id):
+            markers.extend(self._LLAMA_MARKERS)
+        elif self._is_phi_model(self.model_id):
+            markers.extend(self._PHI_MARKERS)
+        elif self._is_qwen_model(self.model_id):
+            markers.extend(self._QWEN_MARKERS)
         else:
-            cut_markers.extend(self._GEMMA_MARKERS)
+            markers.extend(self._GEMMA_MARKERS)
+
         eos_token = getattr(self._tokenizer, "eos_token", "") or ""
-        if eos_token:
-            cut_markers.append(eos_token)
+        if eos_token and eos_token not in markers:
+            markers.append(eos_token)
+
+        seen = set()
+        deduped = []
+        for m in markers:
+            if m and m not in seen:
+                seen.add(m)
+                deduped.append(m)
+        return deduped
+
+    def _trim_to_first_turn(self, text: str) -> str:
+        cut_markers = self._get_stop_markers()
         trimmed = text
         for marker in cut_markers:
             idx = trimmed.find(marker)
@@ -1521,11 +1564,11 @@ def _run_caa(args, settings, model_id_to_use, target_set, output_path, max_new_t
                         layers_in_order = list(generator.insertion_layers)
                         weight_record = {
                             f"w_{s}": [0.0] * len(layers_in_order)
-                            for s in generator.styles
+                            for s in _styles_pool
                         }
                         weight_record["w_layers"] = layers_in_order
                     else:
-                        weight_record = {f"w_{s}": 0.0 for s in generator.styles}
+                        weight_record = {f"w_{s}": 0.0 for s in _styles_pool}
                     weight_record["strength_scale"] = 0.0
                     weight_record["max_injection_tokens"] = None
                     weight_record["inject_prefill_last_n"] = None
@@ -1726,6 +1769,7 @@ def _run_normal(args, settings, model_id_to_use, target_set, model_name, dataset
         temperature=gen_temperature,
         batch_size=args.batch_size or (settings.student_per_device_eval_batch_size if lora_path else settings.teacher_batch_size),
         lora_path=lora_path,
+        max_model_len=getattr(args, "max_model_len", None),
     )
 
     try:
@@ -1970,6 +2014,12 @@ def main():
         nargs="+",
         default=None,
         help="Style pool for prompt-style steering (defaults to active styles in settings)",
+    )
+    parser.add_argument(
+        "--max-model-len",
+        type=int,
+        default=None,
+        help="Override vLLM max model context length (default: model-dependent or from settings)",
     )
     args = parser.parse_args()
 

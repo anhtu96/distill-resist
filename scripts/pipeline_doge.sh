@@ -11,7 +11,7 @@
 set -e
 source "$(dirname "$0")/_pipeline_helpers.sh"
 
-dataset="${1:-gsm8k}"
+dataset="${1:-math}"
 doge_coef="${2:-1e-4}"
 doge_temp="${3:-2}"
 student_only="${4:-false}"
@@ -43,15 +43,15 @@ else
 fi
 
 # --- Step 2: Distill & Evaluate Student Model ---
-echo ">>> Step 2: Distilling Student Model on DOGe Traces <<<"
-if [ "${dataset}" == "gsm8k" ]; then
-    train_eval configs/gemma12b.phi4mini.gsm8k.env --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" --no-filter-loops
-    train_eval configs/gemma12b.qwen3-8b.gsm8k.env --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" --no-filter-loops
-elif [ "${dataset}" == "math" ]; then
-    train_eval configs/gemma12b.qwen.math.env --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" "${extra_flags[@]}"
-else
-    eval "configs/gemma12b.qwen.${dataset}.env" --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" "${extra_flags[@]}"
-fi
+# echo ">>> Step 2: Distilling Student Model on DOGe Traces <<<"
+# if [ "${dataset}" == "gsm8k" ]; then
+#     # train_eval configs/gemma12b.phi4mini.gsm8k.env --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" --no-filter-loops
+#     train_eval configs/gemma12b.qwen3-8b.gsm8k.env --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" --no-filter-loops
+# elif [ "${dataset}" == "math" ]; then
+#     train_eval configs/gemma12b.qwen.math.env --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" "${extra_flags[@]}"
+# else
+#     eval "configs/gemma12b.qwen.${dataset}.env" --with-doge --doge-coef "${doge_coef}" --doge-temp "${doge_temp}" "${extra_flags[@]}"
+# fi
 
 echo "================================================================================"
 echo "DOGe Pipeline Complete!"
