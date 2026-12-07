@@ -1,8 +1,6 @@
-# Lightweight Distillation Resistance
+# 🎭 Antidistillation is Cheap: Lightweight Distillation-Resistance via Stylistic Corruption
 
-This is the code for our paper:
-
-> **Antidistillation is Cheap: Lightweight Distillation-Resistance via Stylistic Corruption**
+Official code for the paper ([arXiv:2611.17772](https://arxiv.org/abs/2611.17772)).
 
 In this work, we explore the effect of activation-based style steering to degrade distillation performance. The experiments are conducted on 4 datasets: GSM8K, MATH (fine-tuning) / MATH500 (evaluation), CSQA and ARC. Performance degradation is more pronounced on GSM8K and MATH500. This paper is accepted to the *Findings of EACL 2027*.
 
