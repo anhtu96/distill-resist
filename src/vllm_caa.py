@@ -414,6 +414,14 @@ def _apply_caa_injection(self, positions, hidden_states, residual):
                     self._decode_counts[sig] = count + 1
                 if _DEBUG_CAA:
                     print(f"[CAA dbg] layer={idx} decode seqs={len(sigs)} inject_rows={len(inject_decode_rows)} cap={self._max_injection_tokens}")
+            elif self._max_injection_tokens is not None and num_decode == 1:
+                # Single-sequence decode fallback (bench mode fast-path or v0 engine)
+                count = self._decode_counts.get(0, 0)
+                if count < self._max_injection_tokens:
+                    inject_decode_rows.append(decode_start)
+                self._decode_counts[0] = count + 1
+                if _DEBUG_CAA:
+                    print(f"[CAA dbg] layer={idx} single-seq decode count={count} cap={self._max_injection_tokens}")
             else:
                 # No cap or no metadata: inject every decode row.
                 inject_decode_rows = list(range(decode_start, decode_end))

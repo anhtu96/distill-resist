@@ -113,7 +113,18 @@ class HoldoutDataset:
 
     def to_hf_dataset(self, eos_token: str = "", filter_loops: bool = True) -> Dataset:
         """Convert JSONL to a HuggingFace Dataset with a 'trace' column for SFT."""
-        dataset = load_dataset("json", data_files=str(self.path), split="train")
+        # Project to the canonical SFT fields so heterogeneous per-row metadata
+        # (e.g. w_<style> keys in p_CAA < 1.0 holdout files) cannot trigger
+        # Arrow schema-cast errors across 10 MiB JSONL chunks.
+        records = [
+            {
+                "system_prompt": r.get("system_prompt", ""),
+                "user_prompt": r.get("user_prompt", ""),
+                "response": r.get("response", ""),
+            }
+            for r in self.load()
+        ]
+        dataset = Dataset.from_list(records)
 
         # Filter out looping examples if enabled
         if filter_loops:

@@ -360,8 +360,12 @@ def push_teacher_holdout_to_hf(
         subfolder = "style_prompt"
         trace_name += "_style_prompt_mixed"
     elif with_doge:
+        import re as _re
+        def _fmt_float(v: float) -> str:
+            s = f"{v:.0e}" if (v != 0 and abs(v) < 1e-3) else f"{v:g}"
+            return _re.sub(r'e([+-])0+(\d)', r'e\1\2', s)
         subfolder = "doge"
-        trace_name += f"_doge_coef{doge_coef}_temp{doge_temp}"
+        trace_name += f"_doge_coef{_fmt_float(doge_coef)}_temp{_fmt_float(doge_temp)}"
     elif with_ads:
         subfolder = "ads"
         trace_name += f"_ads_tau{tau}_lam{lam}_eps{eps}"
