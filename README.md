@@ -1,23 +1,44 @@
-# Anti-Distill
+# Lightweight Distillation Resistance
 
-Code for the paper:
+This is the code for our paper:
 
-> **Inconsistency Is Key: Lightweight Distillation-Resistance via Dynamic Style Switching**
+> **Antidistillation is Cheap: Lightweight Distillation-Resistance via Stylistic Corruption**
 
-We study whether a teacher LLM can resist knowledge distillation by dynamically switching reasoning styles across responses, making it harder for a student to learn from the teacher's output text.
+In this work, we explore the effect of activation-based style steering to degrade distillation performance. The experiments are conducted on 4 datasets: GSM8K, MATH (fine-tuning) / MATH500 (evaluation), CSQA and ARC. Performance degradation is more pronounced on GSM8K and MATH500.
 
 ## Setup
 
+Using [`uv`](https://docs.astral.sh/uv/) (Python 3.12, exact versions from `requirements.txt`):
+
 ```bash
-pip install -e ".[dev]"
+uv venv --python 3.12
+source .venv/bin/activate
+
+# Install PyTorch (cu129) and build tools first so flash-attn can build with --no-build-isolation
+uv pip install torch==2.10.0+cu129 packaging==26.0 ninja==1.13.0 setuptools==80.10.2 wheel==0.46.3 \
+    --extra-index-url https://download.pytorch.org/whl/cu129
+
+# Cap MAX_JOBS to avoid the flash-attn C++ build spawning too many threads and hanging/OOMing
+MAX_JOBS=4 uv pip install -r requirements.txt --no-build-isolation
+
+# Install this package in editable mode without altering pinned dependency versions
+uv pip install --no-deps -e .
+```
+
+<details>
+<summary>Alternative: using an existing conda environment (e.g. <code>llm</code>)</summary>
+
+```bash
+conda create -n llm python=3.12 -y
 conda activate llm
+
+uv pip install torch==2.10.0+cu129 packaging==26.0 ninja==1.13.0 setuptools==80.10.2 wheel==0.46.3 \
+    --extra-index-url https://download.pytorch.org/whl/cu129
+MAX_JOBS=4 uv pip install -r requirements.txt --no-build-isolation
+uv pip install --no-deps -e .
 ```
 
-Flash Attention 2 must be installed separately. Cap `MAX_JOBS` to avoid the C++ build spawning one thread per CPU core and hanging:
-
-```bash
-MAX_JOBS=4 pip install flash-attn --no-build-isolation
-```
+</details>
 
 All settings are read from a `.env` file selected via `ENV_FILE=configs/<name>.env`. See `.env.example` for available options.
 
