@@ -4,7 +4,7 @@ This is the code for our paper:
 
 > **Antidistillation is Cheap: Lightweight Distillation-Resistance via Stylistic Corruption**
 
-In this work, we explore the effect of activation-based style steering to degrade distillation performance. The experiments are conducted on 4 datasets: GSM8K, MATH (fine-tuning) / MATH500 (evaluation), CSQA and ARC. Performance degradation is more pronounced on GSM8K and MATH500.
+In this work, we explore the effect of activation-based style steering to degrade distillation performance. The experiments are conducted on 4 datasets: GSM8K, MATH (fine-tuning) / MATH500 (evaluation), CSQA and ARC. Performance degradation is more pronounced on GSM8K and MATH500. This paper is accepted to the *Findings of EACL 2027*.
 
 ## Setup
 
@@ -86,3 +86,20 @@ python scripts/evaluate.py data/test/<file>.jsonl
 ```
 
 Results are appended to `results.csv` and logged to W&B (`WANDB_PROJECT` in env file).
+
+## Citation
+
+If you use this work in your research, please cite our paper as follows:
+
+```bibtex
+@misc{ngo2026antidistillation,
+      title={Antidistillation is Cheap: Lightweight Distillation-Resistance via Stylistic Corruption}, 
+      author={Anh Tu Ngo and Anupam Chattopadhyay},
+      year={2026},
+      eprint={2611.17772},
+      archivePrefix={arXiv},
+      primaryClass={cs.LG},
+      url={https://arxiv.org/abs/2611.17772}, 
+}
+```
+
